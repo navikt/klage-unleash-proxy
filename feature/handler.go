@@ -67,7 +67,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		span.SetAttributes(attribute.String("error.type", "method_not_allowed"))
 		log.Warn("Method not allowed",
 			"method", r.Method,
-			"path", r.URL.Path,
+			"path", logging.Sanitize(r.URL.Path),
 		)
 		metrics.RecordFeatureError("method_not_allowed")
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

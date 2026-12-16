@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/navikt/klage-unleash-proxy/env"
@@ -31,6 +32,13 @@ func Initialize() *slog.Logger {
 	slog.SetDefault(logger)
 
 	return logger
+}
+
+var newlineEscaper = strings.NewReplacer("\r", `\r`, "\n", `\n`)
+
+// Sanitize escapes CR and LF characters in user-controlled values before they are logged.
+func Sanitize(s string) string {
+	return newlineEscaper.Replace(s)
 }
 
 // FromContext returns a logger with trace_id and span_id attributes if available in the context.
@@ -95,15 +103,17 @@ func Middleware(next http.Handler) http.Handler {
 
 		duration := time.Since(start)
 
+		path := Sanitize(r.URL.Path)
+
 		// Get trace ID from context if available
 		spanCtx := trace.SpanContextFromContext(r.Context())
 		logAttrs := []any{
 			slog.String("method", r.Method),
-			slog.String("path", r.URL.Path),
+			slog.String("path", path),
 			slog.Int("status", wrapped.statusCode),
 			slog.Int64("duration", duration.Milliseconds()),
 			slog.String("remote_addr", r.RemoteAddr),
-			slog.String("user_agent", r.UserAgent()),
+			slog.String("user_agent", Sanitize(r.UserAgent())),
 		}
 
 		if spanCtx.HasTraceID() {
@@ -113,6 +123,6 @@ func Middleware(next http.Handler) http.Handler {
 			logAttrs = append(logAttrs, slog.String("span_id", spanCtx.SpanID().String()))
 		}
 
-		slog.Info(fmt.Sprintf("%s %s - %d %s (%dms)", r.Method, r.URL.Path, wrapped.statusCode, http.StatusText(wrapped.statusCode), duration.Milliseconds()), logAttrs...)
+		slog.Info(fmt.Sprintf("%s %s - %d %s (%dms)", r.Method, path, wrapped.statusCode, http.StatusText(wrapped.statusCode), duration.Milliseconds()), logAttrs...)
 	})
 }

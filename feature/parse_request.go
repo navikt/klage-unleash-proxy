@@ -12,6 +12,7 @@ import (
 	unleashcontext "github.com/Unleash/unleash-go-sdk/v6/context"
 	"github.com/navikt/klage-unleash-proxy/clients"
 	"github.com/navikt/klage-unleash-proxy/env"
+	"github.com/navikt/klage-unleash-proxy/logging"
 	"github.com/navikt/klage-unleash-proxy/metrics"
 	"github.com/navikt/klage-unleash-proxy/nais"
 	"go.opentelemetry.io/otel/attribute"
@@ -51,12 +52,14 @@ func IsValidName(name string) bool {
 func parseRequest(w http.ResponseWriter, r *http.Request, span trace.Span, log *slog.Logger, errPrefix string) (*featureRequest, bool) {
 	// Extract feature name from path
 	featureName := strings.TrimPrefix(r.URL.Path, PathPrefix)
+	logPath := logging.Sanitize(r.URL.Path)
+	logFeature := logging.Sanitize(featureName)
 	if featureName == "" {
 		span.SetStatus(codes.Error, "missing feature name")
 		span.SetAttributes(attribute.String("error.type", "missing_feature"))
 		log.Warn("Missing feature name",
 			"method", r.Method,
-			"path", r.URL.Path,
+			"path", logPath,
 		)
 		metrics.RecordFeatureError(errPrefix + "missing_feature_name")
 		http.Error(w, "Feature name is required", http.StatusBadRequest)
@@ -71,8 +74,8 @@ func parseRequest(w http.ResponseWriter, r *http.Request, span trace.Span, log *
 		span.SetAttributes(attribute.String("error.type", "invalid_feature"))
 		log.Warn("Invalid feature name",
 			"method", r.Method,
-			"path", r.URL.Path,
-			"feature", featureName,
+			"path", logPath,
+			"feature", logFeature,
 		)
 		metrics.RecordFeatureError(errPrefix + "invalid_feature_name")
 		http.Error(w, "Invalid feature name: must be URL-friendly, 1-100 characters, and not '.' or '..'", http.StatusBadRequest)
@@ -86,8 +89,8 @@ func parseRequest(w http.ResponseWriter, r *http.Request, span trace.Span, log *
 		span.RecordError(err)
 		log.Warn("Invalid JSON body",
 			"method", r.Method,
-			"path", r.URL.Path,
-			"feature", featureName,
+			"path", logPath,
+			"feature", logFeature,
 			"error", err.Error(),
 		)
 		metrics.RecordFeatureError(errPrefix + "invalid_json_body")
@@ -106,8 +109,8 @@ func parseRequest(w http.ResponseWriter, r *http.Request, span trace.Span, log *
 		span.SetAttributes(attribute.String("error.type", "missing_app_name"))
 		log.Warn("Missing appName in request body",
 			"method", r.Method,
-			"path", r.URL.Path,
-			"feature", featureName,
+			"path", logPath,
+			"feature", logFeature,
 		)
 		metrics.RecordFeatureError(errPrefix + "missing_app_name")
 		http.Error(w, fmt.Sprintf("appName is required in request body, must be one of the allowed inbound applications: %s", strings.Join(nais.InboundApps, ", ")), http.StatusBadRequest)
@@ -119,11 +122,12 @@ func parseRequest(w http.ResponseWriter, r *http.Request, span trace.Span, log *
 	if !ok {
 		span.SetStatus(codes.Error, "unknown app_name")
 		span.SetAttributes(attribute.String("error.type", "unknown_app_name"))
-		log.Warn("Unknown appName: "+req.AppName,
+		logAppName := logging.Sanitize(req.AppName)
+		log.Warn("Unknown appName: "+logAppName,
 			"method", r.Method,
-			"path", r.URL.Path,
-			"feature", featureName,
-			"app_name", req.AppName,
+			"path", logPath,
+			"feature", logFeature,
+			"app_name", logAppName,
 		)
 		metrics.RecordFeatureError(errPrefix + "unknown_app_name")
 		http.Error(w, fmt.Sprintf("Unknown appName: must be one of the allowed inbound applications: %s", strings.Join(nais.InboundApps, ", ")), http.StatusBadRequest)

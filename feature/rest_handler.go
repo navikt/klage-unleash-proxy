@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/navikt/klage-unleash-proxy/logging"
 	"github.com/navikt/klage-unleash-proxy/metrics"
 )
 
@@ -43,12 +44,14 @@ func handleREST(w http.ResponseWriter, r *http.Request, ctx context.Context, spa
 	duration := time.Since(startTime)
 	metrics.RecordFeatureRequest(fr.featureName, fr.req.AppName, enabled, duration)
 
-	log.Debug(fmt.Sprintf("Feature check for %s - %s = %t", fr.req.AppName, fr.featureName, enabled),
-		"feature", fr.featureName,
+	logFeature := logging.Sanitize(fr.featureName)
+	logAppName := logging.Sanitize(fr.req.AppName)
+	log.Debug(fmt.Sprintf("Feature check for %s - %s = %t", logAppName, logFeature, enabled),
+		"feature", logFeature,
 		"enabled", enabled,
-		"user_id", fr.req.NavIdent,
-		"app_name", fr.req.AppName,
-		"pod_name", fr.req.PodName,
+		"user_id", logging.Sanitize(fr.req.NavIdent),
+		"app_name", logAppName,
+		"pod_name", logging.Sanitize(fr.req.PodName),
 		"duration", duration.Milliseconds(),
 	)
 

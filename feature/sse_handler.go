@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Unleash/unleash-go-sdk/v6"
+	"github.com/navikt/klage-unleash-proxy/logging"
 	"github.com/navikt/klage-unleash-proxy/metrics"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -41,6 +42,8 @@ func handleSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, span
 
 	featureName := parsed.featureName
 	appName := parsed.req.AppName
+	logFeature := logging.Sanitize(featureName)
+	logAppName := logging.Sanitize(appName)
 
 	// Record SSE-specific span attributes
 	span.SetAttributes(
@@ -57,8 +60,8 @@ func handleSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, span
 		span.SetStatus(codes.Error, "streaming not supported")
 		span.SetAttributes(attribute.String("error.type", "streaming_not_supported"))
 		log.Error("Streaming not supported by response writer",
-			"feature", featureName,
-			"app_name", appName,
+			"feature", logFeature,
+			"app_name", logAppName,
 		)
 		metrics.RecordFeatureError("sse_streaming_not_supported")
 		http.Error(w, "Streaming not supported", http.StatusInternalServerError)
@@ -72,10 +75,10 @@ func handleSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, span
 	w.Header().Set("X-Accel-Buffering", "no") // Disable nginx buffering
 
 	log.Info("SSE subscription started",
-		"feature", featureName,
-		"app_name", appName,
-		"nav_ident", parsed.req.NavIdent,
-		"pod_name", parsed.req.PodName,
+		"feature", logFeature,
+		"app_name", logAppName,
+		"nav_ident", logging.Sanitize(parsed.req.NavIdent),
+		"pod_name", logging.Sanitize(parsed.req.PodName),
 	)
 
 	span.AddEvent("connection_started")
@@ -116,8 +119,8 @@ func handleSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, span
 			span.SetStatus(codes.Error, "heartbeat write failed")
 			span.RecordError(writeErr)
 			log.Debug("SSE client disconnected (heartbeat error)",
-				"feature", featureName,
-				"app_name", appName,
+				"feature", logFeature,
+				"app_name", logAppName,
 				"error", writeErr.Error(),
 			)
 			return false
@@ -156,7 +159,7 @@ func handleSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, span
 			span.SetStatus(codes.Error, "failed to marshal SSE event")
 			span.RecordError(err)
 			log.Error("Failed to marshal SSE event",
-				"feature", featureName,
+				"feature", logFeature,
 				"error", err.Error(),
 			)
 			return false
@@ -168,8 +171,8 @@ func handleSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, span
 			span.SetStatus(codes.Error, "SSE write failed")
 			span.RecordError(writeErr)
 			log.Debug("SSE client disconnected (write error)",
-				"feature", featureName,
-				"app_name", appName,
+				"feature", logFeature,
+				"app_name", logAppName,
 				"error", writeErr.Error(),
 			)
 			return false
@@ -187,10 +190,10 @@ func handleSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, span
 			attribute.Int("event_number", eventsSent),
 		))
 
-		log.Debug(fmt.Sprintf("SSE event sent for %s - %s = %t", appName, featureName, enabled),
-			"feature", featureName,
+		log.Debug(fmt.Sprintf("SSE event sent for %s - %s = %t", logAppName, logFeature, enabled),
+			"feature", logFeature,
 			"enabled", enabled,
-			"app_name", appName,
+			"app_name", logAppName,
 			"event_number", eventsSent,
 		)
 
@@ -208,8 +211,8 @@ func handleSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, span
 		select {
 		case <-ctx.Done():
 			log.Info("SSE subscription ended (client disconnected)",
-				"feature", featureName,
-				"app_name", appName,
+				"feature", logFeature,
+				"app_name", logAppName,
 				"duration", time.Since(startTime).String(),
 				"events_sent", eventsSent,
 			)
